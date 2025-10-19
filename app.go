@@ -2,52 +2,249 @@ package main
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// TabData represents a single tab's data
+type TabData struct {
+	ID           string    `json:"id"`
+	FilePath     string    `json:"filePath"`
+	FileName     string    `json:"fileName"`
+	Content      string    `json:"content"`
+	IsDirty      bool      `json:"isDirty"`
+	IsActive     bool      `json:"isActive"`
+	TempFilePath string    `json:"tempFilePath"`
+	LastSaved    time.Time `json:"lastSaved"`
+	CursorPos    int       `json:"cursorPos"`
+}
+
+// SessionData represents the entire session
+type SessionData struct {
+	Tabs         []TabData `json:"tabs"`
+	ActiveTabID  string    `json:"activeTabId"`
+	LastModified time.Time `json:"lastModified"`
+}
+
 // App struct
 type App struct {
-	ctx          context.Context
-	currentFile  string
-	content      string
-	isDirty      bool
-	isModified   bool
+	ctx            context.Context
+	tabs           map[string]*TabData
+	activeTabID    string
+	tempDir        string
+	sessionFile    string
+	autoSaveTimer  *time.Timer
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
 	return &App{
-		currentFile: "",
-		content:     "",
-		isDirty:     false,
-		isModified:  false,
+		tabs: make(map[string]*TabData),
 	}
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
+// startup is called when the app starts
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	
+	// Setup temp directory for auto-save
+	homeDir, _ := os.UserHomeDir()
+	a.tempDir = filepath.Join(homeDir, ".notelabs", "temp")
+	os.MkdirAll(a.tempDir, 0755)
+	
+	a.sessionFile = filepath.Join(homeDir, ".notelabs", "session.json")
+	
+	// Load previous session
+	a.loadSession()
 }
 
-// NewFile creates a new file
-func (a *App) NewFile() bool {
-	if a.isDirty {
-		return false // Frontend will handle confirmation
+// generateTabID generates a unique tab ID
+func (a *App) generateTabID() string {
+	return fmt.Sprintf("tab_%d_%x", time.Now().UnixNano(), md5.Sum([]byte(time.Now().String())))
+}
+
+// GetSession returns the current session data
+func (a *App) GetSession() SessionData {
+	var tabs []TabData
+	for _, tab := range a.tabs {
+		tabs = append(tabs, *tab)
 	}
-	a.currentFile = ""
-	a.content = ""
-	a.isDirty = false
-	a.isModified = false
+	
+	return SessionData{
+		Tabs:         tabs,
+		ActiveTabID:  a.activeTabID,
+		LastModified: time.Now(),
+	}
+}
+
+// loadSession loads the previous session from disk
+func (a *App) loadSession() {
+	data, err := os.ReadFile(a.sessionFile)
+	if err != nil {
+		return // No previous session
+	}
+	
+	var session SessionData
+	if err := json.Unmarshal(data, &session); err != nil {
+		return
+	}
+	
+	// Restore tabs
+	for _, tabData := range session.Tabs {
+		// Load content from temp file if it exists
+		if tabData.TempFilePath != "" {
+			if content, err := os.ReadFile(tabData.TempFilePath); err == nil {
+				tabData.Content = string(content)
+			}
+		}
+		
+		tab := tabData
+		a.tabs[tab.ID] = &tab
+	}
+	
+	a.activeTabID = session.ActiveTabID
+}
+
+// SaveSession saves the current session to disk
+func (a *App) SaveSession() error {
+	session := a.GetSession()
+	data, err := json.Marshal(session)
+	if err != nil {
+		return err
+	}
+	
+	return os.WriteFile(a.sessionFile, data, 0644)
+}
+
+// CreateNewTab creates a new empty tab
+func (a *App) CreateNewTab() TabData {
+	tabID := a.generateTabID()
+	
+	tab := &TabData{
+		ID:           tabID,
+		FilePath:     "",
+		FileName:     "Untitled",
+		Content:      "",
+		IsDirty:      false,
+		IsActive:     true,
+		TempFilePath: filepath.Join(a.tempDir, tabID+".txt"),
+		LastSaved:    time.Now(),
+		CursorPos:    0,
+	}
+	
+	// Deactivate other tabs
+	for _, t := range a.tabs {
+		t.IsActive = false
+	}
+	
+	a.tabs[tabID] = tab
+	a.activeTabID = tabID
+	
+	a.SaveSession()
+	
+	return *tab
+}
+
+// GetAllTabs returns all tabs
+func (a *App) GetAllTabs() []TabData {
+	var tabs []TabData
+	for _, tab := range a.tabs {
+		tabs = append(tabs, *tab)
+	}
+	return tabs
+}
+
+// GetActiveTab returns the currently active tab
+func (a *App) GetActiveTab() *TabData {
+	if a.activeTabID == "" {
+		return nil
+	}
+	return a.tabs[a.activeTabID]
+}
+
+// SwitchTab switches to a different tab
+func (a *App) SwitchTab(tabID string) bool {
+	if _, exists := a.tabs[tabID]; !exists {
+		return false
+	}
+	
+	// Deactivate all tabs
+	for _, tab := range a.tabs {
+		tab.IsActive = false
+	}
+	
+	// Activate the selected tab
+	a.tabs[tabID].IsActive = true
+	a.activeTabID = tabID
+	
+	a.SaveSession()
+	
 	return true
 }
 
-// OpenFile opens a file dialog and reads the selected file
-func (a *App) OpenFile() map[string]interface{} {
+// CloseTab closes a specific tab
+func (a *App) CloseTab(tabID string) bool {
+	tab, exists := a.tabs[tabID]
+	if !exists {
+		return false
+	}
+	
+	// Clean up temp file
+	if tab.TempFilePath != "" {
+		os.Remove(tab.TempFilePath)
+	}
+	
+	delete(a.tabs, tabID)
+	
+	// If this was the active tab, activate another one
+	if a.activeTabID == tabID {
+		a.activeTabID = ""
+		for id := range a.tabs {
+			a.activeTabID = id
+			a.tabs[id].IsActive = true
+			break
+		}
+	}
+	
+	a.SaveSession()
+	
+	return true
+}
+
+// UpdateTabContent updates the content of a tab and auto-saves to temp file
+func (a *App) UpdateTabContent(tabID string, content string, cursorPos int) error {
+	tab, exists := a.tabs[tabID]
+	if !exists {
+		return fmt.Errorf("tab not found")
+	}
+	
+	tab.Content = content
+	tab.CursorPos = cursorPos
+	tab.IsDirty = true
+	tab.LastSaved = time.Now()
+	
+	// Auto-save to temp file
+	if tab.TempFilePath != "" {
+		if err := os.WriteFile(tab.TempFilePath, []byte(content), 0644); err != nil {
+			return err
+		}
+	}
+	
+	// Save session periodically
+	a.SaveSession()
+	
+	return nil
+}
+
+// OpenFileInNewTab opens a file in a new tab
+func (a *App) OpenFileInNewTab() map[string]interface{} {
 	result := make(map[string]interface{})
 	
 	filePath, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
@@ -83,50 +280,88 @@ func (a *App) OpenFile() map[string]interface{} {
 		return result
 	}
 
-	a.currentFile = filePath
-	a.content = string(content)
-	a.isDirty = false
-	a.isModified = false
+	// Create new tab
+	tabID := a.generateTabID()
+	tab := &TabData{
+		ID:           tabID,
+		FilePath:     filePath,
+		FileName:     filepath.Base(filePath),
+		Content:      string(content),
+		IsDirty:      false,
+		IsActive:     true,
+		TempFilePath: filepath.Join(a.tempDir, tabID+".txt"),
+		LastSaved:    time.Now(),
+		CursorPos:    0,
+	}
+	
+	// Deactivate other tabs
+	for _, t := range a.tabs {
+		t.IsActive = false
+	}
+	
+	a.tabs[tabID] = tab
+	a.activeTabID = tabID
+	
+	// Save to temp file
+	os.WriteFile(tab.TempFilePath, content, 0644)
+	
+	a.SaveSession()
 
 	result["success"] = true
-	result["content"] = a.content
-	result["filename"] = filepath.Base(filePath)
-	result["filepath"] = filePath
+	result["tab"] = *tab
 	return result
 }
 
-// SaveFile saves the current file
-func (a *App) SaveFile(content string) map[string]interface{} {
+// SaveTabFile saves a specific tab's content
+func (a *App) SaveTabFile(tabID string, content string) map[string]interface{} {
 	result := make(map[string]interface{})
-
-	if a.currentFile == "" {
-		return a.SaveFileAs(content)
+	
+	tab, exists := a.tabs[tabID]
+	if !exists {
+		result["success"] = false
+		result["error"] = "Tab not found"
+		return result
 	}
 
-	err := os.WriteFile(a.currentFile, []byte(content), 0644)
+	if tab.FilePath == "" {
+		return a.SaveTabFileAs(tabID, content)
+	}
+
+	err := os.WriteFile(tab.FilePath, []byte(content), 0644)
 	if err != nil {
 		result["success"] = false
 		result["error"] = err.Error()
 		return result
 	}
 
-	a.content = content
-	a.isDirty = false
-	a.isModified = false
+	tab.Content = content
+	tab.IsDirty = false
+	tab.LastSaved = time.Now()
+	
+	// Update temp file
+	os.WriteFile(tab.TempFilePath, []byte(content), 0644)
+	
+	a.SaveSession()
 
 	result["success"] = true
-	result["filename"] = filepath.Base(a.currentFile)
-	result["filepath"] = a.currentFile
+	result["tab"] = *tab
 	return result
 }
 
-// SaveFileAs saves the file with a new name
-func (a *App) SaveFileAs(content string) map[string]interface{} {
+// SaveTabFileAs saves the tab with a new name
+func (a *App) SaveTabFileAs(tabID string, content string) map[string]interface{} {
 	result := make(map[string]interface{})
+	
+	tab, exists := a.tabs[tabID]
+	if !exists {
+		result["success"] = false
+		result["error"] = "Tab not found"
+		return result
+	}
 
 	filePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Save File As",
-		DefaultFilename: "Untitled.txt",
+		DefaultFilename: tab.FileName,
 		Filters: []runtime.FileFilter{
 			{
 				DisplayName: "Text Files (*.txt)",
@@ -158,38 +393,20 @@ func (a *App) SaveFileAs(content string) map[string]interface{} {
 		return result
 	}
 
-	a.currentFile = filePath
-	a.content = content
-	a.isDirty = false
-	a.isModified = false
+	tab.FilePath = filePath
+	tab.FileName = filepath.Base(filePath)
+	tab.Content = content
+	tab.IsDirty = false
+	tab.LastSaved = time.Now()
+	
+	// Update temp file
+	os.WriteFile(tab.TempFilePath, []byte(content), 0644)
+	
+	a.SaveSession()
 
 	result["success"] = true
-	result["filename"] = filepath.Base(filePath)
-	result["filepath"] = filePath
+	result["tab"] = *tab
 	return result
-}
-
-// GetCurrentFile returns the current file path
-func (a *App) GetCurrentFile() string {
-	return a.currentFile
-}
-
-// GetCurrentFileName returns the current file name
-func (a *App) GetCurrentFileName() string {
-	if a.currentFile == "" {
-		return "Untitled"
-	}
-	return filepath.Base(a.currentFile)
-}
-
-// SetDirty sets the dirty flag
-func (a *App) SetDirty(dirty bool) {
-	a.isDirty = dirty
-}
-
-// IsDirty returns the dirty flag
-func (a *App) IsDirty() bool {
-	return a.isDirty
 }
 
 // FindText searches for text in content
@@ -226,7 +443,6 @@ func (a *App) FindText(content, searchText string, caseSensitive bool) []map[str
 // ReplaceText replaces text in content
 func (a *App) ReplaceText(content, findText, replaceText string, caseSensitive bool) string {
 	if !caseSensitive {
-		// Case insensitive replacement
 		return caseInsensitiveReplace(content, findText, replaceText)
 	}
 	return strings.ReplaceAll(content, findText, replaceText)
@@ -260,32 +476,6 @@ func caseInsensitiveReplace(content, findText, replaceText string) string {
 	return result.String()
 }
 
-// GetFileInfo returns information about the current file
-func (a *App) GetFileInfo() map[string]interface{} {
-	result := make(map[string]interface{})
-	
-	if a.currentFile == "" {
-		result["exists"] = false
-		result["filename"] = "Untitled"
-		return result
-	}
-	
-	info, err := os.Stat(a.currentFile)
-	if err != nil {
-		result["exists"] = false
-		result["error"] = err.Error()
-		return result
-	}
-	
-	result["exists"] = true
-	result["filename"] = info.Name()
-	result["size"] = info.Size()
-	result["modified"] = info.ModTime()
-	result["filepath"] = a.currentFile
-	
-	return result
-}
-
 // ShowMessageDialog shows a message dialog
 func (a *App) ShowMessageDialog(title, message string) {
 	runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
@@ -312,4 +502,28 @@ func (a *App) ShowQuestionDialog(title, message string) (string, error) {
 		Message: message,
 		Buttons: []string{"Yes", "No", "Cancel"},
 	})
+}
+
+// CleanupOldTempFiles removes old temporary files
+func (a *App) CleanupOldTempFiles() {
+	// Remove temp files for tabs that are closed
+	files, err := os.ReadDir(a.tempDir)
+	if err != nil {
+		return
+	}
+	
+	for _, file := range files {
+		// Check if this temp file belongs to an active tab
+		isActive := false
+		for _, tab := range a.tabs {
+			if filepath.Base(tab.TempFilePath) == file.Name() {
+				isActive = true
+				break
+			}
+		}
+		
+		if !isActive {
+			os.Remove(filepath.Join(a.tempDir, file.Name()))
+		}
+	}
 }

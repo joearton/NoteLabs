@@ -12,23 +12,28 @@
         <div class="menu-item">
             <button class="menu-button" onclick="toggleMenu('file-menu')">File</button>
             <div class="menu-dropdown" id="file-menu">
-                <div class="menu-option" onclick="newFile()">
-                    <span>New</span>
-                    <span class="shortcut">Ctrl+N</span>
+                <div class="menu-option" onclick="newTab()">
+                    <span>New Tab</span>
+                    <span class="shortcut">Ctrl+T</span>
                 </div>
-                <div class="menu-option" onclick="openFile()">
-                    <span>Open...</span>
+                <div class="menu-option" onclick="openFileInNewTab()">
+                    <span>Open in New Tab...</span>
                     <span class="shortcut">Ctrl+O</span>
                 </div>
-                <div class="menu-option" onclick="saveFile()">
+                <div class="menu-separator"></div>
+                <div class="menu-option" onclick="saveActiveTab()">
                     <span>Save</span>
                     <span class="shortcut">Ctrl+S</span>
                 </div>
-                <div class="menu-option" onclick="saveFileAs()">
+                <div class="menu-option" onclick="saveActiveTabAs()">
                     <span>Save As...</span>
                     <span class="shortcut">Ctrl+Shift+S</span>
                 </div>
                 <div class="menu-separator"></div>
+                <div class="menu-option" onclick="closeActiveTab()">
+                    <span>Close Tab</span>
+                    <span class="shortcut">Ctrl+W</span>
+                </div>
                 <div class="menu-option" onclick="exitApp()">
                     <span>Exit</span>
                 </div>
@@ -117,6 +122,14 @@
         </div>
     </div>
 
+    <!-- Tab Bar -->
+    <div class="tab-bar" id="tab-bar">
+        <div class="tabs-container" id="tabs-container">
+            <!-- Tabs will be dynamically added here -->
+        </div>
+        <button class="new-tab-button" onclick="newTab()" title="New Tab">+</button>
+    </div>
+
     <!-- Text Editor -->
     <textarea 
         id="text-editor" 
@@ -130,6 +143,7 @@
         <div class="status-left">
             <span id="filename-display">Untitled</span>
             <span id="modified-indicator"></span>
+            <span id="auto-save-indicator" class="auto-save-indicator">Auto-saved</span>
         </div>
         <div class="status-right">
             <span id="line-col-display">Ln 1, Col 1</span>

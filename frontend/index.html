@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>NoteLabs</title>
+</head>
+<body>
+<div id="app">
+    <!-- Menu Bar -->
+    <div class="menu-bar">
+        <div class="menu-item">
+            <button class="menu-button" onclick="toggleMenu('file-menu')">File</button>
+            <div class="menu-dropdown" id="file-menu">
+                <div class="menu-option" onclick="newFile()">
+                    <span>New</span>
+                    <span class="shortcut">Ctrl+N</span>
+                </div>
+                <div class="menu-option" onclick="openFile()">
+                    <span>Open...</span>
+                    <span class="shortcut">Ctrl+O</span>
+                </div>
+                <div class="menu-option" onclick="saveFile()">
+                    <span>Save</span>
+                    <span class="shortcut">Ctrl+S</span>
+                </div>
+                <div class="menu-option" onclick="saveFileAs()">
+                    <span>Save As...</span>
+                    <span class="shortcut">Ctrl+Shift+S</span>
+                </div>
+                <div class="menu-separator"></div>
+                <div class="menu-option" onclick="exitApp()">
+                    <span>Exit</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="menu-item">
+            <button class="menu-button" onclick="toggleMenu('edit-menu')">Edit</button>
+            <div class="menu-dropdown" id="edit-menu">
+                <div class="menu-option" onclick="undo()">
+                    <span>Undo</span>
+                    <span class="shortcut">Ctrl+Z</span>
+                </div>
+                <div class="menu-separator"></div>
+                <div class="menu-option" onclick="cut()">
+                    <span>Cut</span>
+                    <span class="shortcut">Ctrl+X</span>
+                </div>
+                <div class="menu-option" onclick="copy()">
+                    <span>Copy</span>
+                    <span class="shortcut">Ctrl+C</span>
+                </div>
+                <div class="menu-option" onclick="paste()">
+                    <span>Paste</span>
+                    <span class="shortcut">Ctrl+V</span>
+                </div>
+                <div class="menu-option" onclick="selectAll()">
+                    <span>Select All</span>
+                    <span class="shortcut">Ctrl+A</span>
+                </div>
+                <div class="menu-separator"></div>
+                <div class="menu-option" onclick="showFindDialog()">
+                    <span>Find...</span>
+                    <span class="shortcut">Ctrl+F</span>
+                </div>
+                <div class="menu-option" onclick="showReplaceDialog()">
+                    <span>Replace...</span>
+                    <span class="shortcut">Ctrl+H</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="menu-item">
+            <button class="menu-button" onclick="toggleMenu('format-menu')">Format</button>
+            <div class="menu-dropdown" id="format-menu">
+                <div class="menu-option" onclick="toggleWordWrap()">
+                    <span id="word-wrap-label">Word Wrap</span>
+                    <span class="checkmark" id="word-wrap-check">✓</span>
+                </div>
+                <div class="menu-option" onclick="showFontDialog()">
+                    <span>Font...</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="menu-item">
+            <button class="menu-button" onclick="toggleMenu('view-menu')">View</button>
+            <div class="menu-dropdown" id="view-menu">
+                <div class="menu-option" onclick="zoomIn()">
+                    <span>Zoom In</span>
+                    <span class="shortcut">Ctrl++</span>
+                </div>
+                <div class="menu-option" onclick="zoomOut()">
+                    <span>Zoom Out</span>
+                    <span class="shortcut">Ctrl+-</span>
+                </div>
+                <div class="menu-option" onclick="resetZoom()">
+                    <span>Reset Zoom</span>
+                    <span class="shortcut">Ctrl+0</span>
+                </div>
+                <div class="menu-separator"></div>
+                <div class="menu-option" onclick="toggleStatusBar()">
+                    <span>Status Bar</span>
+                    <span class="checkmark" id="status-bar-check">✓</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="menu-item">
+            <button class="menu-button" onclick="toggleMenu('help-menu')">Help</button>
+            <div class="menu-dropdown" id="help-menu">
+                <div class="menu-option" onclick="showAbout()">
+                    <span>About NoteLabs</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Text Editor -->
+    <textarea 
+        id="text-editor" 
+        class="text-editor" 
+        placeholder="Start typing..."
+        spellcheck="false"
+    ></textarea>
+
+    <!-- Status Bar -->
+    <div class="status-bar" id="status-bar">
+        <div class="status-left">
+            <span id="filename-display">Untitled</span>
+            <span id="modified-indicator"></span>
+        </div>
+        <div class="status-right">
+            <span id="line-col-display">Ln 1, Col 1</span>
+            <span class="status-separator">|</span>
+            <span id="zoom-display">100%</span>
+            <span class="status-separator">|</span>
+            <span id="encoding-display">UTF-8</span>
+        </div>
+    </div>
+</div>
+
+<!-- Find Dialog -->
+<div class="dialog-overlay" id="find-dialog">
+    <div class="dialog">
+        <div class="dialog-header">
+            <h3>Find</h3>
+            <button class="close-button" onclick="closeFindDialog()">×</button>
+        </div>
+        <div class="dialog-body">
+            <div class="input-group">
+                <label>Find what:</label>
+                <input type="text" id="find-input" class="dialog-input" />
+            </div>
+            <div class="checkbox-group">
+                <label>
+                    <input type="checkbox" id="find-case-sensitive" />
+                    Match case
+                </label>
+            </div>
+        </div>
+        <div class="dialog-footer">
+            <button class="dialog-button" onclick="findNext()">Find Next</button>
+            <button class="dialog-button" onclick="closeFindDialog()">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- Replace Dialog -->
+<div class="dialog-overlay" id="replace-dialog">
+    <div class="dialog">
+        <div class="dialog-header">
+            <h3>Replace</h3>
+            <button class="close-button" onclick="closeReplaceDialog()">×</button>
+        </div>
+        <div class="dialog-body">
+            <div class="input-group">
+                <label>Find what:</label>
+                <input type="text" id="replace-find-input" class="dialog-input" />
+            </div>
+            <div class="input-group">
+                <label>Replace with:</label>
+                <input type="text" id="replace-with-input" class="dialog-input" />
+            </div>
+            <div class="checkbox-group">
+                <label>
+                    <input type="checkbox" id="replace-case-sensitive" />
+                    Match case
+                </label>
+            </div>
+        </div>
+        <div class="dialog-footer">
+            <button class="dialog-button" onclick="replaceNext()">Replace</button>
+            <button class="dialog-button" onclick="replaceAll()">Replace All</button>
+            <button class="dialog-button" onclick="closeReplaceDialog()">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- Font Dialog -->
+<div class="dialog-overlay" id="font-dialog">
+    <div class="dialog">
+        <div class="dialog-header">
+            <h3>Font</h3>
+            <button class="close-button" onclick="closeFontDialog()">×</button>
+        </div>
+        <div class="dialog-body">
+            <div class="input-group">
+                <label>Font Family:</label>
+                <select id="font-family-select" class="dialog-select">
+                    <option value="monospace">Monospace</option>
+                    <option value="Consolas, monospace">Consolas</option>
+                    <option value="'Courier New', monospace">Courier New</option>
+                    <option value="Arial, sans-serif">Arial</option>
+                    <option value="'Times New Roman', serif">Times New Roman</option>
+                    <option value="Georgia, serif">Georgia</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Font Size:</label>
+                <select id="font-size-select" class="dialog-select">
+                    <option value="12">12</option>
+                    <option value="14">14</option>
+                    <option value="16">16</option>
+                    <option value="18">18</option>
+                    <option value="20">20</option>
+                    <option value="24">24</option>
+                </select>
+            </div>
+        </div>
+        <div class="dialog-footer">
+            <button class="dialog-button" onclick="applyFont()">OK</button>
+            <button class="dialog-button" onclick="closeFontDialog()">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<script src="./src/main.js" type="module"></script>
+</body>
+</html>
